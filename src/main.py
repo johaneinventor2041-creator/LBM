@@ -59,7 +59,7 @@ AVISOS_BONS = ("Letra guardada", "Letra removida", "Letra baixada",
 DURACAO_PREVIA = 30  # segundos, sempre
 INICIO_PADRAO = 30   # se a coluna "inicio previa" estiver vazia
 # O YouTube exige um player com pelo menos 200 x 200
-JANELA_LARGURA, VIDEO_ALTURA = 240, 200
+JANELA_LARGURA, VIDEO_ALTURA = 212, 200
 JANELA_FUNDO = 48    # distância ao fundo, acima dos botões do Android
 # O YouTube exige que a app se identifique: https://<id do pacote Android>
 ID_APP = "com.flet.lmb"
@@ -549,18 +549,6 @@ def pagina_player(video, inicio):
     return pagina
 
 
-async def pode_incorporar(video):
-    """False se o YouTube disser que o vídeo não pode ser incorporado."""
-    try:
-        await pedir("https://www.youtube.com/oembed", params={
-            "url": f"https://www.youtube.com/watch?v={video}", "format": "json"})
-    except httpx.HTTPStatusError as ex:
-        return ex.response.status_code not in (401, 403, 404)
-    except Exception:
-        pass  # sem resposta: o próprio player avisa se falhar
-    return True
-
-
 async def chamar(funcao, *args, **kw):
     """Os métodos do WebView são async no Flet novo e normais no antigo."""
     resultado = funcao(*args, **kw)
@@ -578,6 +566,8 @@ class Janelinha:
         self.avisar = avisar
         self.caixa = self.web = None
         self.grande = False
+        self.direita, self.fundo = 6, JANELA_FUNDO  # onde a pessoa a deixou
+        self.arrasto = None
 
     def disponivel(self):
         sistema = str(self.page.platform).lower()
@@ -613,15 +603,22 @@ class Janelinha:
         self.web, self.grande = web, False
         self.botao_tamanho = botao(ft.Icons.OPEN_IN_FULL, "Expandir",
                                    self.expandir)
+        # Arrasta-se pela barra: o dedo sobre o vídeo fica para o YouTube
+        pega = ft.GestureDetector(
+            content=ft.Container(
+                ft.Icon(ft.Icons.DRAG_HANDLE, color="#FFFFFF", size=22),
+                height=self.BARRA, alignment=CENTRO, bgcolor="#000000"),
+            drag_interval=30, expand=True,
+            on_pan_start=self.pegar, on_pan_update=self.arrastar)
         self.barra = ft.Row(
-            [self.botao_tamanho, botao(ft.Icons.CLOSE, "Parar", self.fechar)],
-            alignment=ft.MainAxisAlignment.END, spacing=4,
-            height=self.BARRA)
+            [pega, self.botao_tamanho,
+             botao(ft.Icons.CLOSE, "Parar", self.fechar)],
+            spacing=4, height=self.BARRA)
         # Os botões ficam acima do vídeo: nada pode tapar o player
         self.moldura = ft.Container(web)
         self.caixa = ft.Container(
             ft.Column([self.barra, self.moldura], spacing=0, tight=True),
-            bottom=JANELA_FUNDO, bgcolor="#000000", border_radius=12,
+            bgcolor="#000000", border_radius=12,
             padding=ft.Padding(left=self.BORDA, top=0,
                                right=self.BORDA, bottom=self.BORDA),
             clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
@@ -640,7 +637,30 @@ class Janelinha:
         self.barra.width = video
         self.caixa.width = largura
         self.caixa.height = self.BARRA + altura + self.BORDA
-        self.caixa.right = 0 if self.grande else 6
+        self._colocar()
+
+    def _colocar(self):
+        """Põe a janela no sítio escolhido, sem a deixar sair do ecrã."""
+        max_direita = max(0, (self.page.width or 360) - self.caixa.width)
+        max_fundo = max(0, (self.page.height or 700) - self.caixa.height - 40)
+        self.direita = min(max(self.direita, 0), max_direita)
+        self.fundo = min(max(self.fundo, 0), max_fundo)
+        self.caixa.right, self.caixa.bottom = self.direita, self.fundo
+
+    def pegar(self, e):
+        dedo = e.global_position
+        self.arrasto = (dedo.x, dedo.y, self.direita, self.fundo)
+
+    def arrastar(self, e):
+        if self.caixa is None or self.arrasto is None:
+            return
+        x, y, direita, fundo = self.arrasto
+        dedo = e.global_position
+        # right e bottom crescem no sentido contrário ao do dedo
+        self.direita = direita - (dedo.x - x)
+        self.fundo = fundo - (dedo.y - y)
+        self._colocar()
+        self.caixa.update()
 
     def expandir(self):
         if self.caixa is None:
@@ -675,8 +695,10 @@ class Janelinha:
             print("Player do YouTube:", texto)
             await self.fechar()
             # 101, 150 e 153: o dono do vídeo ou o YouTube recusam o player
-            bloqueado = texto.rsplit(":", 1)[-1] in ("101", "150", "153")
-            self.avisar(PREVIA_BLOQUEADA if bloqueado else PREVIA_FALHOU)
+            codigo = texto.rsplit(":", 1)[-1].strip()
+            bloqueado = codigo in ("101", "150")
+            aviso = PREVIA_BLOQUEADA if bloqueado else PREVIA_FALHOU
+            self.avisar(f"{aviso} (erro {codigo})")
 
     async def limite(self, web):
         """Segurança: se o player nunca responder, a janela não fica presa."""
@@ -1321,12 +1343,6 @@ class App:
             return
         if not self.janelinha.disponivel():
             self.avisar(PREVIA_SO_APK)
-            return
-        permitido = await pode_incorporar(video)
-        if meu != self.toque:
-            return
-        if not permitido:
-            self.avisar(PREVIA_BLOQUEADA)
             return
         await self.janelinha.abrir(video, segundo_inicial(m.get("inicio")))
 
