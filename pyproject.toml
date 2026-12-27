@@ -1,0 +1,23 @@
+[project]
+name = "lmb"
+version = "1.3.0"
+description = "Letra de Música de Búzi"
+requires-python = ">=3.10"
+dependencies = [
+  "flet==1.1.4",
+  "flet-audio==1.1.4",
+  "flet-webview==1.1.4",
+  "httpx",
+]
+
+[tool.flet]
+org = "com.flet"
+product = "LMB"
+bundle_id = "com.flet.lmb"  # igual ao ID_APP do main.py
+
+[tool.flet.app]
+path = "src"
+
+[tool.flet.android]
+split_per_abi = true
+adaptive_icon_background = "#007358"
