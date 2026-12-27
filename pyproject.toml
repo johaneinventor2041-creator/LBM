@@ -21,3 +21,21 @@ path = "src"
 [tool.flet.android]
 split_per_abi = true
 adaptive_icon_background = "#007358"
+
+# Ecrã de abertura: fundo verde com o nome por baixo
+[tool.flet.splash]
+color = "#007358"
+dark_color = "#007358"
+
+[tool.flet.boot_screen]
+name = "flet"
+
+[tool.flet.boot_screen.flet]
+bgcolor_light = "#007358"
+bgcolor_dark = "#007358"
+spinner_color_light = "#ffffff"
+spinner_color_dark = "#ffffff"
+text_color_light = "#ffffff"
+text_color_dark = "#ffffff"
+prepare_message = "LETRA DE MÚSICA DE BÚZI"
+startup_message = "LETRA DE MÚSICA DE BÚZI"
