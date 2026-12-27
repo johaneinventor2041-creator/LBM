@@ -46,7 +46,11 @@ LINK_APP = ""       # link para baixar a app (quando houver)
 QUANTAS_NOVAS = 10  # músicas no INÍCIO: as últimas linhas da planilha
 SEM_LETRA = "Letra ainda não disponível"
 A_CARREGAR = "A carregar..."
-SEM_PREVIA = "Prévia não disponível"
+SEM_PREVIA = "Prévia não disponível"  # só quando a música não tem link
+# Há link, mas o vídeo não pode tocar: cada caso diz porquê
+PREVIA_SO_APK = "A prévia em vídeo só funciona na app instalada (APK)"
+PREVIA_BLOQUEADA = "O YouTube não deixa tocar este vídeo dentro da app"
+PREVIA_FALHOU = "Não foi possível abrir o vídeo. Tenta outra vez"
 # Mensagens que começam assim são verdes; as outras (problemas) são vermelhas
 AVISOS_BONS = ("Letra guardada", "Letra removida", "Letra baixada",
                "Letra copiada", "Convite copiado", "A tocar", "A procurar")
@@ -56,7 +60,7 @@ DURACAO_PREVIA = 30  # segundos, sempre
 INICIO_PADRAO = 30   # se a coluna "inicio previa" estiver vazia
 # O YouTube exige um player com pelo menos 200 x 200
 JANELA_LARGURA, VIDEO_ALTURA = 240, 200
-JANELA_TOPO = 155    # fica por baixo das abas, para não as tapar
+JANELA_FUNDO = 48    # distância ao fundo, acima dos botões do Android
 # O YouTube exige que a app se identifique: https://<id do pacote Android>
 ID_APP = "com.flet.lmb"
 
@@ -103,8 +107,19 @@ def id_youtube(url):
     """Código do vídeo (youtu.be, /watch, /shorts, /embed e /live)."""
     v = re.search(r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/"
                   r"(?:watch\?(?:[^#\s]*&)?v=|shorts/|embed/|live/))"
-                  r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])", url or "")
+                  r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])", url or "", re.I)
     return v[1] if v else ""
+
+
+def procurar_link_youtube(dados):
+    """Para quando a coluna do link tem outro nome na planilha."""
+    colunas = sorted(dados, key=lambda c: not re.search("you|video|previa", c))
+    for coluna in colunas:
+        valor = dados[coluna]
+        # Só células que são apenas um link (não apanha links dentro da letra)
+        if len(valor.split()) == 1 and id_youtube(valor):
+            return valor
+    return ""
 
 
 def segundo_inicial(valor):
@@ -132,6 +147,8 @@ def ler_csv(texto):
                 dados[igual] = dados[nome]
         m = {destino: dados.get(origem, "") for origem, destino in campos.items()}
         m["audio"] = link_audio(dados.get("audio") or m["audio"])
+        if not id_youtube(m["youtube"]):
+            m["youtube"] = procurar_link_youtube(dados) or m["youtube"]
         if m["mes"].isdigit() and 1 <= int(m["mes"]) <= 12:
             m["mes"] = MESES[int(m["mes"]) - 1]
         if m["titulo"]:
@@ -582,7 +599,7 @@ class Janelinha:
         except Exception as ex:
             print("Janelinha:", ex)
             await self.fechar()
-            self.avisar(SEM_PREVIA)
+            self.avisar(PREVIA_FALHOU)
             return
         self.page.run_task(self.limite, web)
 
@@ -604,7 +621,7 @@ class Janelinha:
         self.moldura = ft.Container(web)
         self.caixa = ft.Container(
             ft.Column([self.barra, self.moldura], spacing=0, tight=True),
-            top=JANELA_TOPO, bgcolor="#000000", border_radius=12,
+            bottom=JANELA_FUNDO, bgcolor="#000000", border_radius=12,
             padding=ft.Padding(left=self.BORDA, top=0,
                                right=self.BORDA, bottom=self.BORDA),
             clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
@@ -657,7 +674,9 @@ class Janelinha:
         elif "LMB:erro" in texto:
             print("Player do YouTube:", texto)
             await self.fechar()
-            self.avisar(SEM_PREVIA)
+            # 101, 150 e 153: o dono do vídeo ou o YouTube recusam o player
+            bloqueado = texto.rsplit(":", 1)[-1] in ("101", "150", "153")
+            self.avisar(PREVIA_BLOQUEADA if bloqueado else PREVIA_FALHOU)
 
     async def limite(self, web):
         """Segurança: se o player nunca responder, a janela não fica presa."""
@@ -1293,41 +1312,23 @@ class App:
         await self.janelinha.fechar()
         if meu != self.toque:
             return
+        video = id_youtube(m.get("youtube", ""))
+        if not video:
+            self.avisar(SEM_PREVIA)
+            return
         if self.offline:
             self.avisar("TOCAR precisa de internet")
             return
-        # Ordem: 1º áudio da planilha, 2º YouTube, 3º iTunes
-        video = id_youtube(m.get("youtube", ""))
-        if not m["audio"] and video and self.janelinha.disponivel():
-            permitido = await pode_incorporar(video)
-            if meu != self.toque:
-                return
-            if permitido:
-                await self.janelinha.abrir(video, segundo_inicial(m.get("inicio")))
-            else:
-                self.avisar(SEM_PREVIA)
+        if not self.janelinha.disponivel():
+            self.avisar(PREVIA_SO_APK)
             return
-        if Audio is None:
-            self.avisar("Falta instalar o flet-audio")
+        permitido = await pode_incorporar(video)
+        if meu != self.toque:
             return
-        url = m["audio"] or self.previas.get(chave(m))
-        if url is None:  # ainda não foi procurada: procura agora
-            self.avisar("A procurar a prévia...")
-            url = await previa(m)
-            if meu != self.toque:
-                return  # a pessoa já carregou noutra coisa
-            if url is None:
-                self.avisar("Não foi possível procurar. Tenta outra vez")
-                return
-            self.previas[chave(m)] = url
-        if not url:
-            self.avisar(SEM_PREVIA)
+        if not permitido:
+            self.avisar(PREVIA_BLOQUEADA)
             return
-        await self.telefone.tocar(url)
-        self.avisar(f"A tocar 30 segundos: {m['titulo']}")
-        await asyncio.sleep(30)
-        if meu == self.toque:
-            self.parar()
+        await self.janelinha.abrir(video, segundo_inicial(m.get("inicio")))
 
     async def youtube(self, m):
         if m["youtube"].startswith("http"):
