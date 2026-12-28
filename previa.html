@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>LMB previa</title>
+<style>
+ html,body,#v{margin:0;border:0;width:100%;height:100%;min-height:200px;background:#000;color:#fff;overflow:hidden;font-family:sans-serif}
+ p{margin:0;padding:16px;text-align:center}
+</style>
+</head>
+<body>
+<div id="v"></div>
+<script>
+var q = new URLSearchParams(location.search);
+var video = q.get("v") || "", inicio = parseInt(q.get("s"), 10);
+if (isNaN(inicio) || inicio < 0) inicio = 30;
+function aviso(texto) { document.body.innerHTML = "<p>" + texto + "</p>"; }
+function onYouTubeIframeAPIReady() {
+  new YT.Player("v", {width: "100%", height: "100%", videoId: video,
+    playerVars: {autoplay: 1, playsinline: 1, rel: 0, start: inicio,
+                 end: inicio + 30, origin: location.origin},
+    events: {
+      onStateChange: function (e) { if (e.data === 0) console.log("LMB:fim"); },
+      onError: function (e) {
+        console.log("LMB:erro:" + e.data);
+        aviso("Sem pr&eacute;via. Erro " + Number(e.data));
+      }
+    }
+  });
+}
+if (/^[A-Za-z0-9_-]{11}$/.test(video)) {
+  var s = document.createElement("script");
+  s.src = "https://www.youtube.com/iframe_api";
+  s.onerror = function () { aviso("Sem internet"); };
+  document.body.appendChild(s);
+} else aviso("Falta o v&iacute;deo");
+</script>
+</body>
+</html>
